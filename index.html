@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyeGuard AI</title>
+<meta name="description" content="EyeGuard AI: retinal disease screening (Normal, Diabetic Retinopathy, Macular Hole) from fundus images with MobileNetV2, running in the browser. Team Analytica, Samsung Innovation Campus AI Course.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Cpath d=%22M3 20c5-8 10-11 17-11s12 3 17 11c-5 8-10 11-17 11S8 28 3 20z%22 fill=%22none%22 stroke=%22%231428a0%22 stroke-width=%222.6%22/%3E%3Ccircle cx=%2220%22 cy=%2220%22 r=%227%22 fill=%22%232f6fed%22/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:"Red Hat Display";font-weight:500;font-display:swap;src:url(fonts/red-hat-display-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Red Hat Display";font-weight:700;font-display:swap;src:url(fonts/red-hat-display-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Red Hat Display";font-weight:800;font-display:swap;src:url(fonts/red-hat-display-latin-800-normal.woff2) format("woff2")}
+@font-face{font-family:"Red Hat Text";font-weight:400;font-display:swap;src:url(fonts/red-hat-text-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Red Hat Text";font-weight:500;font-display:swap;src:url(fonts/red-hat-text-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Red Hat Text";font-weight:700;font-display:swap;src:url(fonts/red-hat-text-latin-700-normal.woff2) format("woff2")}
+:root{color-scheme:light;--bg:#f3f6fc;--panel:#ffffff;--soft:#eef3ff;--line:#dbe3f3;--ink:#0d1b3e;--mute:#5b6b8c;--blue:#1428a0;--blue2:#2f6fed;--sky:#cfdcff;--ok:#159a6a;--dr:#d43f5a;--mh:#df7c12;--unc:#c98700}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;margin:0}
+.wrap{max-width:1140px;margin:0 auto;padding:0 24px}
+button{font:inherit;cursor:pointer;color:inherit}
+:focus-visible{outline:3px solid var(--blue2);outline-offset:3px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#intro{position:fixed;inset:0;z-index:60;background:#fff;display:grid;place-items:center;transition:opacity .9s ease,visibility .9s}
+#intro.gone{opacity:0;visibility:hidden}
+.introbox{display:grid;justify-items:center;gap:22px;text-align:center;padding:24px}
+.eye{width:min(64vw,400px);height:auto;overflow:visible}
+.eye .iris{transform-origin:200px 120px;transform:scale(.6);opacity:0;transition:transform 1.4s cubic-bezier(.2,.8,.2,1) .35s,opacity .6s .35s}
+.eye.open .iris{transform:scale(1);opacity:1}
+.eye .pupil{transform-origin:200px 120px;animation:dilate 2.6s ease-in-out 1.6s infinite alternate}
+@keyframes dilate{from{transform:scale(1)}to{transform:scale(.8)}}
+.eye .ring{fill:none;stroke:#ff9a3c;stroke-width:1.5;stroke-dasharray:6 10;transform-origin:200px 120px;animation:spin 14s linear infinite;opacity:0;transition:opacity .8s 1.2s}
+.eye.open .ring{opacity:.8}
+.ititle{font:800 clamp(40px,7vw,72px) "Red Hat Display",sans-serif;color:var(--blue);opacity:0;transform:translateY(14px);transition:all .8s ease}
+.ititle span{color:var(--blue2)}
+.isub{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;opacity:0;transform:translateY(14px);transition:all .8s ease .25s}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 16px;font-weight:700;font-size:15px;color:var(--ink)}
+.chip b{color:var(--blue)}
+.chip.sic{font-family:"Red Hat Display",sans-serif}
+.chip.sic b{letter-spacing:.08em}
+.introbox.text .ititle,.introbox.text .isub{opacity:1;transform:none}
+#skip{position:fixed;right:20px;bottom:20px;z-index:61;background:#fff;border:1px solid var(--line);border-radius:99px;padding:8px 16px;color:var(--mute)}
+#intro.gone + #skip{display:none}
+</style>
+<div id="intro" aria-label="EyeGuard AI intro">
+  <div class="introbox" id="introbox">
+    <svg class="eye" id="eye" viewBox="0 0 400 240" aria-hidden="true">
+      <defs>
+        <radialGradient id="ret" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stop-color="#ffcf7a"/><stop offset=".35" stop-color="#ff9a3c"/><stop offset=".75" stop-color="#c4461b"/><stop offset="1" stop-color="#5a1608"/>
+        </radialGradient>
+        <radialGradient id="disc" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff3c9"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+        <clipPath id="lidclip"><path id="clipPath" d="M20 120 Q200 120 380 120 Q200 120 20 120Z"/></clipPath>
+      </defs>
+      <g clip-path="url(#lidclip)">
+        <rect width="400" height="240" fill="#0b0f1e"/>
+        <g class="iris">
+          <circle cx="200" cy="120" r="88" fill="url(#ret)"/>
+          <circle cx="242" cy="104" r="18" fill="url(#disc)"/>
+          <g fill="none" stroke="#7a1d0c" stroke-width="2.2" stroke-linecap="round" opacity=".85">
+            <path d="M242 104 C215 80 180 70 140 76"/><path d="M242 104 C220 130 185 150 140 160"/>
+            <path d="M242 104 C262 80 270 60 268 44"/><path d="M242 104 C262 128 268 150 262 178"/>
+            <path d="M200 90 C185 95 170 100 150 98"/><path d="M205 150 C190 147 172 145 152 140"/>
+          </g>
+          <circle class="pupil" cx="200" cy="120" r="12" fill="#2a0a05" opacity=".45"/>
+        </g>
+        <circle class="ring" cx="200" cy="120" r="100"/>
+      </g>
+      <path id="lidTop" d="M20 120 Q200 120 380 120" fill="none" stroke="#1428a0" stroke-width="5" stroke-linecap="round"/>
+      <path id="lidBot" d="M20 120 Q200 120 380 120" fill="none" stroke="#1428a0" stroke-width="5" stroke-linecap="round"/>
+    </svg>
+    <h1 class="ititle">Eye<span>Guard</span> AI</h1>
+    <div class="isub">
+      <span class="chip">Team <b>Analytica</b></span>
+      <span class="chip sic"><b>SAMSUNG</b> Innovation Campus · AI Course</span>
+    </div>
+  </div>
+</div>
+<button id="skip">Skip intro</button>
+
+<style>
+header.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:18px;height:62px}
+.logo{display:flex;align-items:center;gap:10px;font:800 20px "Red Hat Display",sans-serif;color:var(--blue);text-decoration:none}
+.logo em{font-style:normal;color:var(--blue2)}
+.bar nav{display:flex;gap:8px;margin-left:auto}
+.nb{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 14px;font-weight:700;font-size:14px;color:var(--blue);min-height:40px}
+.nb:hover{background:var(--soft);border-color:var(--sky)}
+.bar .chip{font-size:13px;padding:6px 12px}
+@media(max-width:820px){.bar .chip{display:none}}
+@media(max-width:520px){.nb span{display:none}}
+</style>
+<header class="top">
+  <div class="wrap bar">
+    <a class="logo" href="#" aria-label="EyeGuard AI"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 20c5-8 10-11 17-11s12 3 17 11c-5 8-10 11-17 11S8 28 3 20z" fill="none" stroke="#1428a0" stroke-width="2.6"/><circle cx="20" cy="20" r="7" fill="#2f6fed"/><circle cx="20" cy="20" r="3" fill="#0b1a5c"/></svg><span>Eye<em>Guard</em> AI</span></a>
+    <nav>
+      <button class="nb" data-open="mHow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>How it works</span></button>
+      <button class="nb" data-open="mConf"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18a8 8 0 1116 0"/><path d="M12 18l4-6"/></svg><span>Confidence</span></button>
+    </nav>
+    <span class="chip">Team <b>Analytica</b></span>
+  </div>
+</header>
+
+<style>
+#scan{padding:22px 0 30px}
+.hello{text-align:center}
+.hello h2{font-size:clamp(26px,3.2vw,36px);font-weight:800;color:var(--blue)}
+.hello p{color:var(--mute);margin:6px auto 14px;max-width:640px}
+.stepper{display:flex;justify-content:center;gap:10px;margin:0 0 16px;flex-wrap:wrap}
+.stepper span{display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:99px;border:1px solid var(--line);background:#fff;color:var(--mute);font-weight:700;font-size:14px;transition:all .4s}
+.stepper span i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--soft);font-style:normal;font-size:12px}
+.stepper span.on{color:var(--blue);border-color:var(--blue2);background:var(--soft)}
+.stepper span.on i{background:var(--blue);color:#fff}
+.stepper span.done{color:var(--ok);border-color:#bfe6d6}
+.stepper span.done i{background:var(--ok);color:#fff}
+.stage{position:relative;max-width:1040px;margin:0 auto;min-height:520px;border:1px solid var(--line);border-radius:24px;background:#fff;box-shadow:0 14px 40px rgba(20,40,160,.08);overflow:hidden}
+.view{position:absolute;inset:0;padding:24px;display:none;opacity:0;transform:translateY(18px);transition:opacity .5s ease,transform .5s ease}
+.view.show{display:block}
+.view.in{opacity:1;transform:none}
+.stage.res-mode{min-height:0}
+.stage.res-mode #vResult{position:relative}
+.drop{position:relative;display:grid;place-items:center;height:270px;margin-top:18px;border-radius:18px;border:2px dashed #b9c9ef;background:linear-gradient(180deg,#f7f9ff,#eef3ff);cursor:pointer;transition:border-color .3s,transform .3s,background .3s}
+.drop:hover,.drop.over{border-color:var(--blue2);background:#e8efff;transform:scale(1.01)}
+.drop .hint{text-align:center;display:grid;justify-items:center;gap:8px;padding:20px}
+.drop .hint b{font:800 26px "Red Hat Display",sans-serif;color:var(--blue)}
+.drop .hint small{color:var(--mute);font-size:15px}
+.pulse{width:92px;height:92px;border-radius:50%;display:grid;place-items:center;background:#fff;box-shadow:0 6px 18px rgba(20,40,160,.15);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(47,111,237,.35)}50%{box-shadow:0 0 0 18px rgba(47,111,237,0)}}
+.samples{margin-top:16px;text-align:center}
+.samples p{margin:0 0 10px;color:var(--mute);font-size:14.5px}
+.thumbs{display:flex;justify-content:center;gap:22px;flex-wrap:wrap}
+.thumbs .t{display:grid;justify-items:center}
+.thumbs button{padding:0;border:3px solid #fff;border-radius:50%;overflow:hidden;width:76px;height:76px;background:#000;box-shadow:0 0 0 1px var(--line);transition:transform .2s,box-shadow .2s}
+.thumbs button:hover{transform:translateY(-4px);box-shadow:0 0 0 2px var(--blue2)}
+.thumbs img{width:100%;height:100%;object-fit:cover;transform:scale(1.2);display:block}
+.thumbs small{font-size:13px;color:var(--mute);font-weight:700;margin-top:4px}
+.status{position:absolute;right:24px;top:14px;font-size:12px;color:var(--mute)}
+.scanbox{height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:30px;padding:6px 16px}
+.big{position:relative;width:min(370px,100%);aspect-ratio:1;margin:auto;display:grid;place-items:center}
+.retina{width:82%;aspect-ratio:1;border-radius:50%;overflow:hidden;position:relative;box-shadow:0 0 0 6px #fff,0 0 0 8px var(--sky),0 16px 40px rgba(20,40,160,.25)}
+.retina img{width:100%;height:100%;object-fit:cover;transform:scale(1.18)}
+.sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(120,170,255,.65),transparent 24%);mix-blend-mode:screen;animation:spin 1.3s linear infinite}
+.grid{position:absolute;inset:0;border-radius:50%;background:repeating-linear-gradient(0deg,rgba(255,255,255,.18) 0 1px,transparent 1px 20px),repeating-linear-gradient(90deg,rgba(255,255,255,.18) 0 1px,transparent 1px 20px)}
+.scanline{position:absolute;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,#fff,transparent);box-shadow:0 0 16px #8fb3ff;animation:sl 1.6s ease-in-out infinite alternate}
+@keyframes sl{from{top:4%}to{top:96%}}
+.orbit{position:absolute;inset:0;border-radius:50%;border:2px dashed var(--blue2);opacity:.6;animation:spin 7s linear infinite}
+.orbit2{position:absolute;inset:6%;border-radius:50%;border:1px solid var(--sky);animation:spin 11s linear infinite reverse}
+.scaninfo h3{font-size:30px;font-weight:800;color:var(--blue);margin-bottom:6px}
+.scaninfo p{color:var(--mute);margin:0 0 18px}
+.prog{height:12px;border-radius:99px;background:var(--soft);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--blue2));border-radius:99px}
+.pct{font:800 44px "Red Hat Display",sans-serif;color:var(--blue);margin:12px 0 8px}
+.live{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:10px}
+.live li{display:flex;gap:10px;align-items:center;color:var(--mute);opacity:.55;transition:all .3s}
+.live li::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid #b9c4dc;flex:none}
+.live li.on{opacity:1;color:var(--ink);font-weight:700}
+.live li.on::before{border-color:var(--blue2);background:var(--blue2);box-shadow:0 0 10px rgba(47,111,237,.6)}
+.live li.done{opacity:1;color:var(--ink)}
+.live li.done::before{border-color:var(--ok);background:var(--ok)}
+.banner{display:flex;align-items:center;gap:14px;margin:-24px -24px 22px;padding:15px 24px;color:#fff;font-weight:700}
+.banner .ok{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.25)}
+.banner b{font:800 20px "Red Hat Display",sans-serif}
+.banner span{margin-left:auto;font-size:14px;opacity:.95}
+.rgrid{display:grid;grid-template-columns:290px minmax(0,1fr);gap:28px}
+.rleft{display:grid;justify-items:center;gap:14px;align-content:start}
+.rret{width:220px;aspect-ratio:1;border-radius:50%;overflow:hidden;box-shadow:0 0 0 6px #fff,0 0 0 9px var(--rc,#2f6fed),0 14px 36px rgba(20,40,160,.2)}
+.rret img{width:100%;height:100%;object-fit:cover;transform:scale(1.18)}
+.gauge{width:146px;height:146px;position:relative;margin-top:-60px;background:#fff;border-radius:50%;padding:8px;box-shadow:0 6px 18px rgba(20,40,160,.15)}
+.gauge svg{width:100%;height:100%;transform:rotate(-90deg)}
+.gauge .bgc{fill:none;stroke:var(--soft);stroke-width:12}
+.gauge .val{fill:none;stroke-width:12;stroke-linecap:round;stroke-dasharray:377;stroke-dashoffset:377;transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)}
+.gauge .num{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.gauge .num b{font:800 32px "Red Hat Display",sans-serif;display:block;line-height:1}
+.gauge .num small{color:var(--mute);font-size:12px}
+.verdict{font:800 clamp(28px,3.4vw,38px) "Red Hat Display",sans-serif;margin:0 0 4px}
+.lead{color:var(--mute);margin:0 0 16px;font-size:16.5px}
+.ai{border-radius:16px;border:1px solid var(--line);background:var(--soft);padding:16px 18px;margin-bottom:16px}
+.ai .aih{display:flex;align-items:center;gap:10px;margin-bottom:8px;font:700 15px "Red Hat Display",sans-serif;color:var(--blue)}
+.ai .spark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,var(--blue),var(--blue2))}
+.ai .src{margin-left:auto;font:500 12px "Red Hat Text",sans-serif;color:var(--mute)}
+.ai .txt{white-space:pre-line;font-size:15.5px;line-height:1.6;min-height:110px}
+.ai .txt::after{content:"▍";color:var(--blue2);animation:blink 1s steps(1) infinite}
+.ai.done .txt::after{content:""}
+@keyframes blink{50%{opacity:0}}
+.probs h4,.next h4{margin:0 0 8px;font:700 15px "Red Hat Display",sans-serif;color:var(--mute)}
+.prob{margin:8px 0}
+.prob .l{display:flex;justify-content:space-between;font-weight:700;font-size:14.5px}
+.prob .t{height:10px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:4px}
+.prob .t i{display:block;height:100%;width:0;border-radius:99px;transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.racts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.btn{min-height:46px;border-radius:12px;border:1px solid var(--line);background:#fff;padding:0 20px;font-weight:700;color:var(--blue)}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.p:hover{background:#0f1f80}
+.disc{margin-top:12px;font-size:13px;color:var(--mute)}
+.reveal-r{opacity:0;transform:translateY(12px);transition:opacity .6s ease,transform .6s ease}
+.reveal-r.in{opacity:1;transform:none}
+.fade{opacity:0;transform:translateY(18px);transition:opacity .8s ease,transform .8s ease}
+.fade.in{opacity:1;transform:none}
+@media(max-width:860px){.scanbox,.rgrid{grid-template-columns:minmax(0,1fr)}.stage{min-height:740px}}
+</style>
+<main id="scan" class="wrap">
+  <div class="hello fade">
+    <h2>Check a retina in seconds</h2>
+    <p>Upload a retinal fundus photo. Our AI looks for signs of <b>Diabetic Retinopathy</b> and <b>Macular Hole</b>, then describes the result using our project data.</p>
+  </div>
+  <div class="stepper fade" id="stepper"><span class="on" id="st1"><i>1</i>Upload</span><span id="st2"><i>2</i>AI scan</span><span id="st3"><i>3</i>Results</span></div>
+  <div class="stage fade" id="stage">
+    <section class="view show in" id="vUpload" aria-label="Upload a fundus image">
+      <div class="status" id="status">Loading AI model… <span id="pct0">0%</span></div>
+      <label class="drop" id="drop" for="file">
+        <div class="hint">
+          <div class="pulse"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#1428a0" stroke-width="1.8" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></div>
+          <b>Drop a retinal image here</b>
+          <small>or click to browse · PNG or JPG fundus photo</small>
+        </div>
+      </label>
+      <input type="file" id="file" accept="image/*" hidden>
+      <div class="samples">
+        <p>See how it works first: try one of these example cases from our test set, one for each class.</p>
+        <div class="thumbs" id="thumbs"></div>
+      </div>
+    </section>
+
+    <section class="view" id="vScan" aria-label="Scanning">
+      <div class="scanbox">
+        <div class="big"><div class="orbit"></div><div class="orbit2"></div><div class="retina"><img id="scanImg" alt="Retina being scanned"><div class="grid"></div><div class="sweep"></div><div class="scanline"></div></div></div>
+        <div class="scaninfo">
+          <h3>Analyzing your retina…</h3>
+          <p>The AI model is looking at the blood vessels, the optic disc and the macula.</p>
+          <div class="pct" id="spct">0%</div>
+          <div class="prog"><i id="sbar"></i></div>
+          <ul class="live" id="live">
+            <li>Preparing image (resize to 224 × 224)</li>
+            <li>Scanning with MobileNetV2</li>
+            <li>Calibrating confidence</li>
+            <li>Preparing the case description</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="vResult" aria-live="polite" aria-label="Results">
+      <div class="banner" id="banner"><span class="ok"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></span><b>Analysis complete</b><span id="bannerTxt"></span></div>
+      <div class="rgrid">
+        <div class="rleft">
+          <div class="rret" id="rret"><img id="resImg" alt="Analyzed retina"></div>
+          <div class="gauge"><svg viewBox="0 0 140 140"><circle class="bgc" cx="70" cy="70" r="60"/><circle class="val" id="gval" cx="70" cy="70" r="60"/></svg><div class="num"><div><b id="gnum">0%</b><small>confidence</small></div></div></div>
+          <div class="probs reveal-r" style="width:100%"><h4>All three scores</h4><div id="probs"></div></div>
+        </div>
+        <div>
+          <h3 class="verdict reveal-r" id="verdict"></h3>
+          <p class="lead reveal-r" id="lead"></p>
+          <div class="ai reveal-r" id="ai"><div class="aih"><span class="spark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></span><span id="aiTitle">Case description</span><span class="src">Based on our dataset and test results</span></div><div class="txt" id="aiText"></div></div>
+          <div class="next reveal-r"><h4>What to do next</h4><ul id="tips" style="margin:0;padding-left:20px"></ul></div>
+          <div class="racts reveal-r"><button class="btn p" id="again">Scan another image</button><button class="btn" data-open="mConf">What does the confidence mean?</button></div>
+          <div class="disc">Educational tool, not a medical diagnosis. It does not replace an eye specialist.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<style>
+.modal{position:fixed;inset:0;z-index:40;display:none;place-items:center;padding:20px;background:rgba(13,27,62,.45);backdrop-filter:blur(4px)}
+.modal.show{display:grid}
+.mcard{width:min(980px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#fff;border-radius:22px;padding:26px;box-shadow:0 30px 80px rgba(13,27,62,.35);transform:translateY(24px) scale(.98);opacity:0;transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
+.modal.in .mcard{transform:none;opacity:1}
+.mhead{display:flex;align-items:start;gap:16px;margin-bottom:18px}
+.mhead h2{font-size:clamp(24px,3vw,32px);font-weight:800;color:var(--blue)}
+.mhead p{margin:6px 0 0;color:var(--mute)}
+.x{margin-left:auto;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:22px;line-height:1;flex:none}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.fstep{background:var(--soft);border-radius:16px;padding:16px;position:relative}
+.fstep .ic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:#fff;margin-bottom:12px}
+.fstep h3{font-size:17px;margin-bottom:6px;color:var(--blue)}
+.fstep p{margin:0;color:var(--mute);font-size:14.5px}
+.fstep .no{position:absolute;right:14px;top:12px;font:800 26px "Red Hat Display",sans-serif;color:var(--sky)}
+.conf{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px}
+.box{background:var(--soft);border-radius:16px;padding:18px}
+.box h3{font-size:18px;color:var(--blue)}
+.box p.m{color:var(--mute);margin:6px 0 0;font-size:15px}
+.scale{margin:16px 0 6px;height:44px;border-radius:12px;overflow:hidden;display:flex}
+.scale .u{width:68%;background:repeating-linear-gradient(45deg,#fff1cc 0 10px,#ffe7a8 10px 20px);display:grid;place-items:center;font-weight:700;color:#8a5d00;font-size:14px}
+.scale .s{flex:1;background:#d6f2e6;display:grid;place-items:center;font-weight:700;color:var(--ok);font-size:14px}
+.ticks{display:flex;justify-content:space-between;color:var(--mute);font-size:12px;position:relative}
+.ticks b{position:absolute;left:68%;transform:translateX(-50%);color:var(--ink)}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.fact{background:#fff;border-radius:12px;padding:12px}
+.fact b{display:block;font:800 28px "Red Hat Display",sans-serif;color:var(--blue)}
+.fact span{color:var(--mute);font-size:13px}
+.rec{display:grid;grid-template-columns:110px minmax(0,1fr) 52px;gap:10px;align-items:center;margin:12px 0;font-size:15px}
+.rec .t{height:12px;border-radius:99px;background:#fff;overflow:hidden}
+.rec .t i{display:block;height:100%;width:0;border-radius:99px;background:var(--blue2);transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.rec .v{text-align:right;font-weight:800}
+@media(max-width:900px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.conf{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.flow,.facts{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="modal" id="mHow" role="dialog" aria-modal="true" aria-labelledby="mHowT">
+  <div class="mcard">
+    <div class="mhead"><div><h2 id="mHowT">How it works</h2><p>Five steps from a fundus photo to a described result. The image is analysed on your own device.</p></div><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="flow">
+      <div class="fstep"><span class="no">1</span><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1428a0" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/></svg></div><h3>Fundus photo</h3><p>A photo of the back of the eye, taken with a special camera.</p></div>
+      <div class="fstep"><span class="no">2</span><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1428a0" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg></div><h3>Preprocess</h3><p>Resize to 320 × 320, then 224 × 224, and normalize the pixels for the network.</p></div>
+      <div class="fstep"><span class="no">3</span><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1428a0" stroke-width="1.8"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 6l3 5M7 18l3-5M14 12l3-5M14 12l3 5"/></svg></div><h3>MobileNetV2</h3><p>Pretrained on ImageNet, fine-tuned on 1,009 fundus images. Chosen from 5 CNNs by disease recall.</p></div>
+      <div class="fstep"><span class="no">4</span><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1428a0" stroke-width="1.8"><path d="M4 18a8 8 0 1116 0"/><path d="M12 18l4-6"/></svg></div><h3>Calibrate</h3><p>Temperature scaling (T = 1.04). Below 68% confidence the result is Uncertain.</p></div>
+      <div class="fstep"><span class="no">5</span><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1428a0" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></div><h3>Case description</h3><p>The result is described using our dataset and our test results only.</p></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="mConf" role="dialog" aria-modal="true" aria-labelledby="mConfT">
+  <div class="mcard">
+    <div class="mhead"><div><h2 id="mConfT">What does the confidence mean?</h2><p>The percentage shows how sure the model is. We calibrated it with temperature scaling (T = 1.04), so the confidence it shows is honest.</p></div><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="conf">
+      <div class="box">
+        <h3>When does the model say "Uncertain"?</h3>
+        <p class="m">If the top score is below 68%, the app shows <b>Uncertain, please see a specialist</b> instead of forcing an answer.</p>
+        <div class="scale"><div class="u">Uncertain</div><div class="s">Confident</div></div>
+        <div class="ticks"><span>0%</span><b>68%</b><span>100%</span></div>
+        <div class="facts">
+          <div class="fact"><b data-count="89.9">0</b><span>% accuracy on 358 test images</span></div>
+          <div class="fact"><b data-count="93.2">0</b><span>% accuracy when confident</span></div>
+          <div class="fact"><b data-count="9.8">0</b><span>% of images marked Uncertain</span></div>
+        </div>
+      </div>
+      <div class="box">
+        <h3>Recall per class (test set)</h3>
+        <p class="m">Out of all real cases, how many the model found.</p>
+        <div class="rec"><span>Normal</span><span class="t"><i data-w="98.5"></i></span><span class="v">98.5%</span></div>
+        <div class="rec"><span>Macular Hole</span><span class="t"><i data-w="89.0"></i></span><span class="v">89.0%</span></div>
+        <div class="rec"><span>Diabetic Ret.</span><span class="t"><i data-w="81.5"></i></span><span class="v">81.5%</span></div>
+        <p class="m">DR is the hardest class on the test set, so borderline DR images may be marked Uncertain.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="lib/tf.min.js"></script>
+<script src="lib/net.js"></script>
+<script>
+{
+const CLASSES = ['Normal', 'DR', 'MH'];
+const T = 1.042, THRESHOLD = 0.68;
+const INFO = {
+  Normal: {name: 'Normal retina', color: '#159a6a', tag: 'NO SIGNS FOUND',
+    lead: 'The model did not find signs of diabetic retinopathy or a macular hole.',
+    title: 'About a normal retina',
+    body: 'In a normal retina we can see clear blood vessels, the optic disc and the macula, without the signs of diabetic retinopathy or a macular hole.',
+    tips: ['This is an educational result, not a diagnosis.', 'Please consult an eye specialist for a full examination.']},
+  DR: {name: 'Diabetic Retinopathy', color: '#d43f5a', tag: 'SIGNS DETECTED',
+    lead: 'The model found signs that look like diabetic retinopathy.',
+    title: 'About diabetic retinopathy',
+    body: 'Diabetic retinopathy damages the small blood vessels of the retina in people with diabetes, and it often has no symptoms at first. On a fundus photo we can see signs such as small bleeding spots and yellow deposits.',
+    tips: ['Please see an eye specialist to confirm this result.', 'This is an educational result, not a diagnosis.']},
+  MH: {name: 'Macular Hole', color: '#df7c12', tag: 'SIGNS DETECTED',
+    lead: 'The model found signs that look like a macular hole.',
+    title: 'About a macular hole',
+    body: 'A macular hole is a small break in the macula, the centre of the retina we use for reading and recognising faces. It can make central vision blurred or distorted.',
+    tips: ['Please see an eye specialist to confirm this result.', 'This is an educational result, not a diagnosis.']},
+  Uncertain: {name: 'Uncertain result', color: '#c98700', tag: 'NEEDS REVIEW',
+    title: 'Why is the result uncertain?',
+    body: 'The highest score is below 68%, so the model is not confident enough to give an answer. Instead of guessing, it asks for a specialist to review the image.',
+    tips: ['Please have this image reviewed by an eye specialist.', 'This is an educational result, not a diagnosis.']}
+};
+
+const SAMPLES = [['normal_588', 'Normal'], ['dr_255', 'DR'], ['mh_70', 'MH']];
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let net = null, busy = false, pending = null;
+
+/* ---------- intro ---------- */
+function setLids(o) {
+  $('lidTop').setAttribute('d', `M20 120 Q200 ${120 - o * 150} 380 120`);
+  $('lidBot').setAttribute('d', `M20 120 Q200 ${120 + o * 150} 380 120`);
+  $('clipPath').setAttribute('d', `M20 120 Q200 ${120 - o * 150} 380 120 Q200 ${120 + o * 150} 20 120Z`);
+}
+function animateLids(from, to, ms) {
+  const t0 = performance.now();
+  return new Promise(res => { const step = now => { const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2; setLids(from + (to - from) * e); k < 1 ? requestAnimationFrame(step) : res(); }; requestAnimationFrame(step); });
+}
+let introDone = false;
+function endIntro() {
+  if (introDone) return; introDone = true;
+  $('intro').classList.add('gone');
+  setTimeout(() => document.querySelectorAll('.fade').forEach((el, i) => setTimeout(() => el.classList.add('in'), i * 170)), 250);
+}
+async function intro() {
+  if (reduce) { setLids(1); $('eye').classList.add('open'); $('introbox').classList.add('text'); await wait(900); return endIntro(); }
+  await wait(450);
+  await animateLids(0, .18, 380); await animateLids(.18, .04, 260);
+  $('eye').classList.add('open');
+  await animateLids(.04, 1, 1300);
+  $('introbox').classList.add('text');
+  await wait(2300);
+  endIntro();
+}
+$('skip').onclick = endIntro;
+intro();
+
+/* ---------- pop-up windows ---------- */
+let lastFocus = null;
+function openModal(id) {
+  lastFocus = document.activeElement; const m = $(id);
+  m.classList.add('show'); void m.offsetWidth; m.classList.add('in');
+  m.querySelector('.x').focus();
+  if (id === 'mConf') {
+    m.querySelectorAll('.rec i').forEach(i => { i.style.width = 0; setTimeout(() => i.style.width = i.dataset.w + '%', 200); });
+    m.querySelectorAll('[data-count]').forEach(el => { const end = +el.dataset.count, t0 = performance.now();
+      const f = now => { const k = Math.min(1, (now - t0) / 1100); el.textContent = (end * (1 - (1 - k) ** 3)).toFixed(1); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  }
+}
+function closeModal(m) { m.classList.remove('in'); setTimeout(() => m.classList.remove('show'), 300); if (lastFocus) lastFocus.focus(); }
+document.addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'); if (o) return openModal(o.dataset.open);
+  if (e.target.closest('[data-close]')) return closeModal(e.target.closest('.modal'));
+  if (e.target.classList.contains('modal')) closeModal(e.target);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal.show').forEach(closeModal); });
+
+/* ---------- samples ---------- */
+$('thumbs').innerHTML = SAMPLES.map(([f, c], i) => `<div class="t"><button data-i="${i}" aria-label="Sample ${i + 1}, labelled ${c}"><img src="examples/${f}.png" alt=""></button><small>${c}</small></div>`).join('');
+$('thumbs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || busy) return; load(`examples/${SAMPLES[+b.dataset.i][0]}.png`); });
+
+/* ---------- upload ---------- */
+const drop = $('drop');
+$('file').onchange = e => { const f = e.target.files[0]; if (f) load(URL.createObjectURL(f)); e.target.value = ''; };
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) load(URL.createObjectURL(f)); });
+$('again').onclick = () => { go('vUpload'); stepper(1); };
+
+function stepper(n) { [1, 2, 3].forEach(i => { $('st' + i).className = i < n ? 'done' : i === n ? 'on' : ''; }); }
+let currentView = 'vUpload';
+async function go(id) {
+  if (id === currentView) return;
+  const out = $(currentView), inn = $(id);
+  out.classList.remove('in'); await wait(360); out.classList.remove('show');
+  $('stage').classList.toggle('res-mode', id === 'vResult');
+  inn.classList.add('show'); void inn.offsetWidth; inn.classList.add('in');
+  currentView = id;
+  if (id !== 'vUpload') $('stepper').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'});
+  else scrollTo({top: 0, behavior: reduce ? 'auto' : 'smooth'});
+}
+function load(src) {
+  const img = new Image();
+  img.onload = () => { $('scanImg').src = src; $('resImg').src = src; net ? analyze(img) : (pending = img); };
+  img.src = src;
+}
+
+/* ---------- model ---------- */
+async function fetchWithProgress(url, total, onp) {
+  const r = await fetch(url); const rd = r.body.getReader(); const parts = []; let got = 0;
+  for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; onp(got / total); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+async function init() {
+  try {
+    const graph = await (await fetch('model/graph.json')).json();
+    const raw = await fetchWithProgress('model/weights.b64.txt', 11881148, p => $('pct0').textContent = Math.min(100, Math.round(p * 100)) + '%');
+    const bin = atob(new TextDecoder().decode(raw)), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    await tf.ready();
+    net = EyeNet.loadNet(tf, graph, u8.buffer);
+    tf.tidy(() => EyeNet.runNet(tf, net, tf.zeros([1, 224, 224, 3])).dataSync());
+    $('status').textContent = '● AI model ready'; $('status').style.color = '#159a6a';
+    if (pending) { const p = pending; pending = null; analyze(p); }
+  } catch (err) { $('status').textContent = 'Model failed to load: ' + err.message; }
+}
+function preprocess(img) {
+  const c = document.createElement('canvas'); c.width = c.height = 320;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, 320, 320);
+  return tf.tidy(() => tf.image.resizeBilinear(tf.browser.fromPixels(c).toFloat(), [224, 224], false, true).div(127.5).sub(1).expandDims(0));
+}
+function progress(to, ms) {
+  const from = parseFloat($('sbar').style.width) || 0, t0 = performance.now();
+  return new Promise(res => { const f = now => { const k = Math.min(1, (now - t0) / ms), v = from + (to - from) * k;
+    $('sbar').style.width = v + '%'; $('spct').textContent = Math.round(v) + '%'; k < 1 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); });
+}
+async function analyze(img) {
+  busy = true;
+  const lis = document.querySelectorAll('#live li'); lis.forEach(li => li.className = '');
+  $('sbar').style.width = '0%'; $('spct').textContent = '0%';
+  stepper(2); await go('vScan');
+  lis[0].className = 'on'; const x = preprocess(img); await progress(25, 700); lis[0].className = 'done';
+  lis[1].className = 'on'; await wait(60);
+  const logits = EyeNet.runNet(tf, net, x); await logits.data(); await progress(65, 1000); lis[1].className = 'done';
+  lis[2].className = 'on'; const p = Array.from(await tf.tidy(() => tf.softmax(logits.div(T))).data()); await progress(88, 600); lis[2].className = 'done';
+  x.dispose(); logits.dispose();
+  lis[3].className = 'on'; await progress(100, 450); lis[3].className = 'done';
+  await wait(250);
+  busy = false; stepper(3);
+  showResult(p);
+}
+
+/* ---------- results ---------- */
+async function showResult(p) {
+  const k = p.indexOf(Math.max(...p)), c = CLASSES[k], conf = p[k], sure = conf >= THRESHOLD;
+  const key = sure ? c : 'Uncertain', info = INFO[key];
+  document.querySelectorAll('#vResult .reveal-r').forEach(el => el.classList.remove('in'));
+  $('banner').style.background = info.color;
+  $('bannerTxt').textContent = sure ? `${info.tag} · ${(conf * 100).toFixed(1)}% confidence` : `${info.tag} · below the 68% confidence line`;
+  $('rret').style.setProperty('--rc', info.color);
+  $('verdict').textContent = sure ? info.name : 'Uncertain: please see a specialist';
+  $('verdict').style.color = info.color;
+  $('lead').textContent = sure ? info.lead : `The highest score is ${INFO[c].name} at ${(conf * 100).toFixed(1)}%, which is below our 68% confidence line.`;
+  $('tips').innerHTML = info.tips.map(t => `<li>${t}</li>`).join('');
+  const order = [0, 1, 2].sort((a, b) => p[b] - p[a]);
+  $('probs').innerHTML = order.map(i => `<div class="prob"><div class="l"><span>${INFO[CLASSES[i]].name}</span><span>${(p[i] * 100).toFixed(1)}%</span></div><div class="t"><i style="background:${INFO[CLASSES[i]].color}" data-w="${(p[i] * 100).toFixed(2)}"></i></div></div>`).join('');
+  const g = $('gval'); g.style.transition = 'none'; g.style.strokeDashoffset = 377; g.style.stroke = info.color; $('gnum').textContent = '0%'; $('gnum').style.color = info.color;
+  $('aiText').textContent = ''; $('ai').classList.remove('done');
+  await go('vResult');
+  document.querySelectorAll('#vResult .reveal-r').forEach((el, i) => setTimeout(() => el.classList.add('in'), 150 + i * 140));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    g.style.transition = ''; g.style.strokeDashoffset = 377 * (1 - conf);
+    setTimeout(() => document.querySelectorAll('.prob i').forEach(i => i.style.width = i.dataset.w + '%'), 400);
+    const t0 = performance.now(); const f = now => { const q = Math.min(1, (now - t0) / 1400); $('gnum').textContent = Math.round(conf * 100 * (1 - (1 - q) ** 3)) + '%'; if (q < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
+  }));
+  explain(key, c, p, conf, sure);
+}
+
+/* ---------- case description (from our project data only) ---------- */
+const DATA = {
+  // images per class after cleaning (train + validation + test), and test-set results of MobileNetV2
+  Normal: {n: 669, test: 134, recall: 98.5, precision: 86.8,
+    def: 'A normal retina shows clear blood vessels, the optic disc and the macula, without signs of diabetic retinopathy or a macular hole.'},
+  DR: {n: 632, test: 124, recall: 81.5, precision: 97.1,
+    def: 'Diabetic retinopathy (DR) damages the small blood vessels of the retina in people with diabetes and often has no symptoms in its early stages. On fundus images it can appear as small bleeding spots and yellow deposits.'},
+  MH: {n: 390, test: 100, recall: 89.0, precision: 87.3,
+    def: 'A macular hole (MH) is a small break in the macula, the central part of the retina used for reading and recognising faces. It causes blurred or distorted central vision.'}
+};
+const TOTAL = 1691;
+function describe(c, p, conf, sure) {
+  const d = DATA[c], share = (d.n / TOTAL * 100).toFixed(0);
+  if (!sure) {
+    const o = [0, 1, 2].sort((a, b) => p[b] - p[a]);
+    return `Result: Uncertain. The highest score is ${INFO[CLASSES[o[0]]].name} (${(p[o[0]] * 100).toFixed(1)}%), followed by ${INFO[CLASSES[o[1]]].name} (${(p[o[1]] * 100).toFixed(1)}%). Both are below the 68% confidence threshold, so the model does not give a class.\n\nIn our test set (358 images), 9.8% of images were marked Uncertain. On the remaining images the model's accuracy was 93.2%.\n\nAn eye specialist should review this image.`;
+  }
+  return `${d.def}\n\nOur dataset contains ${d.n} ${INFO[c].name} images (${share}% of ${TOTAL.toLocaleString('en')}). On our test set of ${d.test} ${INFO[c].name} images, MobileNetV2 found ${d.recall.toFixed(1)}% of them (recall), and ${d.precision.toFixed(1)}% of its ${INFO[c].name} predictions were correct (precision).\n\nFor this image the calibrated confidence is ${(conf * 100).toFixed(1)}%, above the 68% threshold.`;
+}
+async function explain(key, c, p, conf, sure) {
+  const text = describe(c, p, conf, sure), el = $('aiText');
+  el.textContent = '';
+  if (reduce) { el.textContent = text; $('ai').classList.add('done'); return; }
+  await wait(450);
+  for (let i = 0; i < text.length; i += 4) { if (currentView !== 'vResult') return; el.textContent = text.slice(0, i + 4); await wait(10); }
+  el.textContent = text; $('ai').classList.add('done');
+}
+init();
+}
+</script>
+</body>
+</html>
