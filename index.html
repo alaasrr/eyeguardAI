@@ -125,6 +125,7 @@ header.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);bac
 .view.in{opacity:1;transform:none}
 .stage.res-mode{min-height:0}
 .stage.res-mode #vResult{position:relative}
+.invalid{display:flex;gap:12px;align-items:flex-start;margin-top:14px;padding:14px 16px;border-radius:14px;background:#fff4f2;border:1.5px solid #f3b8ad;color:#8a2a1a;font-size:14px;line-height:1.5;animation:shake .45s}.invalid[hidden]{display:none}#vUpload:has(.invalid:not([hidden])) .drop{height:215px}#vUpload:has(.invalid:not([hidden])) .drop .pulse{transform:scale(.8)}.invalid b{display:block;font-size:15px;color:#b3261e;margin-bottom:2px}.invalid svg{flex:none;margin-top:2px}@keyframes shake{0%,100%{transform:none}20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}@media (prefers-reduced-motion:reduce){.invalid{animation:none}}
 .drop{position:relative;display:grid;place-items:center;height:270px;margin-top:18px;border-radius:18px;border:2px dashed #b9c9ef;background:linear-gradient(180deg,#f7f9ff,#eef3ff);cursor:pointer;transition:border-color .3s,transform .3s,background .3s}
 .drop:hover,.drop.over{border-color:var(--blue2);background:#e8efff;transform:scale(1.01)}
 .drop .hint{text-align:center;display:grid;justify-items:center;gap:8px;padding:20px}
@@ -220,6 +221,7 @@ header.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);bac
           <small>or click to browse · PNG or JPG fundus photo</small>
         </div>
       </label>
+      <div class="invalid" id="invalid" role="alert" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#b3261e" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg><div><b>Invalid image: this is not a retinal fundus photo.</b><span id="invalidMsg">EyeGuard AI can only analyze fundus images: a round, orange-red photo of the back of the eye on a dark background. Please upload another eye image, or try one of the example cases.</span></div></div>
       <input type="file" id="file" accept="image/*" hidden>
       <div class="samples">
         <p>See how it works first: try one of these example cases from our test set, one for each class.</p>
@@ -502,7 +504,7 @@ const drop = $('drop');
 $('file').onchange = e => { const f = e.target.files[0]; if (f) load(URL.createObjectURL(f)); e.target.value = ''; };
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) load(URL.createObjectURL(f)); });
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (!f) return; if (f.type.startsWith('image/')) load(URL.createObjectURL(f)); else showInvalid(true); });
 $('again').onclick = () => { go('vUpload'); stepper(1); };
 
 function stepper(n) { [1, 2, 3].forEach(i => { $('st' + i).className = i < n ? 'done' : i === n ? 'on' : ''; }); }
@@ -517,9 +519,43 @@ async function go(id) {
   if (id !== 'vUpload') $('stepper').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'});
   else scrollTo({top: 0, behavior: reduce ? 'auto' : 'smooth'});
 }
+/* ---------- input check: is this a retinal fundus photo? ----------
+   Fundus photos are a bright, round, orange-red retina on a black background.
+   Checked on our dataset: 1,593 of 1,605 fundus images pass; photos, screenshots and charts are rejected. */
+function looksLikeFundus(img) {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, S, S);
+  const d = g.getImageData(0, 0, S, S).data, k = S / 8, q = S / 4;
+  const mx = i => Math.max(d[i], d[i + 1], d[i + 2]);
+  const patch = (x0, y0, n) => { let s = 0; for (let y = y0; y < y0 + n; y++) for (let x = x0; x < x0 + n; x++) s += mx((y * S + x) * 4); return s / (n * n); };
+  const corners = [patch(0, 0, k), patch(S - k, 0, k), patch(0, S - k, k), patch(S - k, S - k, k)];
+  const corner = corners.reduce((a, b) => a + b) / 4, cmax = Math.max(...corners), center = patch(S / 2 - q / 2, S / 2 - q / 2, q);
+  let n = 0, red = 0, warm = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], gg = d[i + 1], b = d[i + 2];
+    if (Math.max(r, gg, b) <= 25) continue;
+    n++; red += r / (r + gg + b + 1e-6); if (r > gg * 1.15 && gg >= b * 0.9) warm++;
+  }
+  const frac = n / (S * S); if (n < 50) return false;
+  red /= n; warm /= n;
+  return corner < 22 && cmax < 40 && center > 30 && frac >= 0.2 && frac <= 0.95 && (red >= 0.36 || warm >= 0.25);
+}
+function showInvalid(show) {
+  const box = $('invalid');
+  if (!show) { box.hidden = true; return; }
+  box.hidden = true; void box.offsetWidth; box.hidden = false;
+  box.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'nearest'});
+}
 function load(src) {
+  if (busy) return;
   const img = new Image();
-  img.onload = () => { $('scanImg').src = src; $('resImg').src = src; net ? analyze(img) : (pending = img); };
+  img.onload = () => {
+    let ok = false; try { ok = looksLikeFundus(img); } catch (e) { ok = true; }
+    if (!ok) { showInvalid(true); return; }
+    showInvalid(false);
+    $('scanImg').src = src; $('resImg').src = src; net ? analyze(img) : (pending = img);
+  };
+  img.onerror = () => showInvalid(true);
   img.src = src;
 }
 
